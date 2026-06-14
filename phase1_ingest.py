@@ -17,6 +17,13 @@ from backend.migrations import apply_games_db
 DB = "games.db"
 ROOT = "games"
 
+# Provenance. The cwi.nl archive is the original bulk import (everything not
+# listed below); new collections are tagged by their top-level directory.
+DEFAULT_SOURCE = 'http://homepages.cwi.nl/~aeb/go/games/index.html'
+SOURCE_BY_TOPDIR = {
+    'KGS': 'https://dl.u-go.net/gamerecords/',
+}
+
 def init_db(con):
     con.execute("PRAGMA journal_mode=WAL")
     apply_games_db(DB)
@@ -62,10 +69,12 @@ def parse_one(filepath):
 
     rel = os.path.relpath(filepath, ROOT).replace(os.sep, '/')
     tournament = os.path.dirname(rel)
+    topdir = rel.split('/', 1)[0]
 
     return {
         'filepath': rel,
         'tournament': tournament,
+        'source': SOURCE_BY_TOPDIR.get(topdir, DEFAULT_SOURCE),
         'player_b': pb,
         'player_w': pw,
         'result_raw': re_val,
@@ -112,12 +121,12 @@ def main():
         try:
             con.execute("""
                 INSERT INTO games (filepath, tournament, player_b, player_w, result_raw,
-                    result_type, score_points, board_size, komi, handicap, num_moves, date, sgf_hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    result_type, score_points, board_size, komi, handicap, num_moves, date, sgf_hash, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (info['filepath'], info['tournament'], info['player_b'], info['player_w'],
                   info['result_raw'], info['result_type'], info['score_points'],
                   info['board_size'], info['komi'], info['handicap'], info['num_moves'],
-                  info['date'], info['sgf_hash']))
+                  info['date'], info['sgf_hash'], info['source']))
             inserted += 1
         except sqlite3.IntegrityError:
             skipped += 1
