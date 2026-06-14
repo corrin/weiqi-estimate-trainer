@@ -22,6 +22,7 @@ ROOT = "games"
 DEFAULT_SOURCE = 'http://homepages.cwi.nl/~aeb/go/games/index.html'
 SOURCE_BY_TOPDIR = {
     'KGS': 'https://dl.u-go.net/gamerecords/',
+    'featurecat': 'https://github.com/featurecat/go-dataset',
 }
 
 def init_db(con):
