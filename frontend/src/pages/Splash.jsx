@@ -87,10 +87,20 @@ export default function Splash() {
             </div>
           ) : (
             <div className="space-y-5">
-              <GoogleSignIn />
-              <p className="text-xs text-kaya-muted">
-                Free to play. Just sign in with Google.
-              </p>
+              <button
+                onClick={() => navigate('/play')}
+                className="w-full py-3.5 rounded-xl font-semibold text-sm
+                  bg-gradient-to-r from-kaya-gold to-kaya-gold-light hover:from-kaya-gold-light hover:to-kaya-gold
+                  text-white transition-all shadow-lg shadow-kaya-gold/25 active:scale-[0.98]"
+              >
+                Start estimating
+              </button>
+              <div className="space-y-2">
+                <GoogleSignIn />
+                <p className="text-xs text-kaya-muted">
+                  Sign in with Google to save your progress.
+                </p>
+              </div>
             </div>
           )}
         </div>

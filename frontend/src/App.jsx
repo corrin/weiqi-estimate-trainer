@@ -39,14 +39,7 @@ export default function App() {
         <div className="min-h-screen bg-kaya-bg">
           <Routes>
             <Route path="/" element={<Splash />} />
-            <Route
-              path="/play"
-              element={
-                <RequireAuth>
-                  <Play />
-                </RequireAuth>
-              }
-            />
+            <Route path="/play" element={<Play />} />
             <Route
               path="/leaderboard"
               element={

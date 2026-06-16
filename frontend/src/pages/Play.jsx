@@ -77,17 +77,25 @@ export default function Play() {
           Weiqi Estimate Trainer
         </Link>
         <div className="flex items-center gap-3">
-          {user.is_admin && (
+          {user?.is_admin && (
             <Link to="/leaderboard" className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
               Leaderboard
             </Link>
           )}
-          <Link to="/progress" className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
-            Progress
-          </Link>
-          <button onClick={logout} className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
-            Sign out
-          </button>
+          {user ? (
+            <>
+              <Link to="/progress" className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
+                Progress
+              </Link>
+              <button onClick={logout} className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
+                Sign out
+              </button>
+            </>
+          ) : (
+            <Link to="/" className="text-xs text-kaya-muted hover:text-kaya-text transition-colors">
+              Sign in
+            </Link>
+          )}
           <ThemeToggle />
         </div>
       </header>
