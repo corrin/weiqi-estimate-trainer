@@ -4,9 +4,10 @@ const TEST_TOKEN = process.env.TEST_TOKEN;
 
 // --- Splash page ---
 
-test('splash renders headline, sign-in, and stat cards @smoke', async ({ page }) => {
+test('splash renders headline, guest play, sign-in, and stat cards @smoke', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('score sense');
+  await expect(page.getByRole('button', { name: 'Start estimating' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
   await expect(page.getByText('Real puzzles', { exact: true })).toBeVisible();
   await page.screenshot({ path: 'tests/screenshots/splash.png', fullPage: true });
@@ -26,17 +27,25 @@ test('splash renders on mobile', async ({ page }) => {
 
 // --- Auth ---
 
-test('/play redirects unauthenticated users to splash', async ({ page }) => {
-  await page.goto('/play');
+test('/progress redirects unauthenticated users to splash', async ({ page }) => {
+  await page.goto('/progress');
   await expect(page.locator('h1')).toContainText('score sense');
 });
 
-test('/api/position requires auth @smoke', async ({ request }) => {
+test('/api/position serves a position to guests @smoke', async ({ request }) => {
   const res = await request.get('/api/position');
-  expect(res.status()).toBe(401);
+  expect(res.status()).toBe(200);
+  const position = await res.json();
+  expect(position.filepath).toBeTruthy();
+  expect(position.stones).toBeTruthy();
 });
 
-// --- Admin gating ---
+// --- Login-only endpoints stay gated ---
+
+test('/api/me/stats requires auth', async ({ request }) => {
+  const res = await request.get('/api/me/stats');
+  expect(res.status()).toBe(401);
+});
 
 test('/api/leaderboard denies non-admin', async ({ request }) => {
   const res = await request.get('/api/leaderboard');

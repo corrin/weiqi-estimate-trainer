@@ -31,6 +31,27 @@ def get_current_user(authorization: str = Header(None)):
         raise HTTPException(status_code=401, detail="Invalid token")
 
 
+def get_optional_user(authorization: str = Header(None)):
+    # Guest play: a missing or bad token means "no user", not a 401. Lets the
+    # core game run without login while progress endpoints stay gated.
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    try:
+        return decode_session_token(authorization[7:])
+    except Exception:
+        return None
+
+
+def _rating(dev):
+    if dev <= 3:
+        return "Excellent!"
+    elif dev <= 10:
+        return "Close"
+    elif dev <= 25:
+        return "Not bad"
+    return "Way off"
+
+
 @router.post("/auth/google")
 def google_auth(req: GoogleAuthRequest):
     try:
@@ -65,7 +86,7 @@ def google_auth(req: GoogleAuthRequest):
 
 @router.get("/position")
 def serve_position(
-    user=Depends(get_current_user),
+    user=Depends(get_optional_user),
     filepath: str | None = Query(None),
     turn: int | None = Query(None),
 ):
@@ -81,13 +102,16 @@ def serve_position(
     else:
         # Skip positions the user recently solved so "next" keeps serving fresh
         # problems. Cap at 500 so a heavy user can still cycle back eventually.
-        con_app = get_app_db()
-        solved = con_app.execute(
-            "SELECT filepath, turn FROM guesses WHERE user_id = ? ORDER BY created_at DESC LIMIT 500",
-            (user["user_id"],),
-        ).fetchall()
-        con_app.close()
-        excluded = ["{}:{}".format(r["filepath"], r["turn"]) for r in solved]
+        # Guests have no history to exclude, so they get a plain random draw.
+        excluded = []
+        if user is not None:
+            con_app = get_app_db()
+            solved = con_app.execute(
+                "SELECT filepath, turn FROM guesses WHERE user_id = ? ORDER BY created_at DESC LIMIT 500",
+                (user["user_id"],),
+            ).fetchall()
+            con_app.close()
+            excluded = ["{}:{}".format(r["filepath"], r["turn"]) for r in solved]
 
         base = """
             SELECT ga.filepath, ga.turn, g.komi, g.handicap, g.board_size, g.num_moves
@@ -128,38 +152,33 @@ def serve_position(
 
 
 @router.post("/guess")
-def submit_guess(req: GuessRequest, user=Depends(get_current_user)):
-    con_app = get_app_db()
+def submit_guess(req: GuessRequest, user=Depends(get_optional_user)):
+    # Logged-in players have their guesses deduped and stored; guests are graded
+    # the same way but nothing is read from or written to their (absent) history.
+    if user is not None:
+        con_app = get_app_db()
 
-    if req.turn is not None:
-        existing = con_app.execute(
-            "SELECT guessed_score, actual_score, deviation FROM guesses WHERE user_id = ? AND filepath = ? AND turn = ?",
-            (user["user_id"], req.filepath, req.turn),
-        ).fetchone()
-    else:
-        existing = con_app.execute(
-            "SELECT guessed_score, actual_score, deviation FROM guesses WHERE user_id = ? AND filepath = ? AND turn IS NULL",
-            (user["user_id"], req.filepath),
-        ).fetchone()
-
-    if existing:
-        con_app.close()
-        dev = round(existing["deviation"], 1)
-        if dev <= 3:
-            rating = "Excellent!"
-        elif dev <= 10:
-            rating = "Close"
-        elif dev <= 25:
-            rating = "Not bad"
+        if req.turn is not None:
+            existing = con_app.execute(
+                "SELECT guessed_score, actual_score, deviation FROM guesses WHERE user_id = ? AND filepath = ? AND turn = ?",
+                (user["user_id"], req.filepath, req.turn),
+            ).fetchone()
         else:
-            rating = "Way off"
-        return {
-            "filepath": req.filepath,
-            "guessed_score": existing["guessed_score"],
-            "actual_score": existing["actual_score"],
-            "deviation": dev,
-            "rating": rating,
-        }
+            existing = con_app.execute(
+                "SELECT guessed_score, actual_score, deviation FROM guesses WHERE user_id = ? AND filepath = ? AND turn IS NULL",
+                (user["user_id"], req.filepath),
+            ).fetchone()
+
+        if existing:
+            con_app.close()
+            dev = round(existing["deviation"], 1)
+            return {
+                "filepath": req.filepath,
+                "guessed_score": existing["guessed_score"],
+                "actual_score": existing["actual_score"],
+                "deviation": dev,
+                "rating": _rating(dev),
+            }
 
     con_games = get_games_db()
     game = con_games.execute(
@@ -169,34 +188,27 @@ def submit_guess(req: GuessRequest, user=Depends(get_current_user)):
     con_games.close()
 
     if not game or game["chinese_score"] is None:
-        con_app.close()
+        if user is not None:
+            con_app.close()
         raise HTTPException(status_code=404, detail="Game not found")
 
     actual_score = game["chinese_score"]
     deviation = abs(req.guessed_score - actual_score)
 
-    con_app.execute(
-        "INSERT INTO guesses (user_id, filepath, turn, guessed_score, actual_score, deviation) VALUES (?, ?, ?, ?, ?, ?)",
-        (user["user_id"], req.filepath, req.turn, req.guessed_score, actual_score, deviation),
-    )
-    con_app.commit()
-    con_app.close()
-
-    if deviation <= 3:
-        rating = "Excellent!"
-    elif deviation <= 10:
-        rating = "Close"
-    elif deviation <= 25:
-        rating = "Not bad"
-    else:
-        rating = "Way off"
+    if user is not None:
+        con_app.execute(
+            "INSERT INTO guesses (user_id, filepath, turn, guessed_score, actual_score, deviation) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["user_id"], req.filepath, req.turn, req.guessed_score, actual_score, deviation),
+        )
+        con_app.commit()
+        con_app.close()
 
     return {
         "filepath": req.filepath,
         "guessed_score": req.guessed_score,
         "actual_score": actual_score,
         "deviation": round(deviation, 1),
-        "rating": rating,
+        "rating": _rating(deviation),
     }
 
 
