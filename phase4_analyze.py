@@ -26,7 +26,7 @@ Usage: python phase4_analyze.py [--max GAMES] [--shard I/N] [--visits V]
 import sqlite3, json, time, os, sys, signal, argparse, queue, zlib
 from collections import deque
 from backend.migrations import apply_games_db
-from backend.sgf import parse_moves
+from backend.sgf import parse_moves, parse_setup_stones
 from katago_engine import Engine, add_engine_args, STDERR_LOG
 
 DB = "games.db"
@@ -43,10 +43,12 @@ INTERRUPTED = False
 
 
 class GameState:
-    def __init__(self, game, moves, turns):
+    def __init__(self, game, moves, turns, initial_stones, initial_player):
         self.game = game              # (filepath, score_points, komi, num_moves, chinese_score)
         self.moves = moves
         self.turns = turns
+        self.initial_stones = initial_stones   # handicap/setup stones (AB/AW)
+        self.initial_player = initial_player
         self.awaiting = set(turns)
         self.scores = {}              # turn -> (score_lead, visits)
 
@@ -103,10 +105,14 @@ def load_state(game, turns):
     turns = [t for t in turns if t <= len(moves)]
     if not moves or not turns:
         return None
-    return GameState(game, moves, turns)
+    # Handicap stones (AB/AW) must be on the board, else every turn is scored on
+    # the wrong position. With them, White moves first.
+    setup = parse_setup_stones(text)
+    initial_player = 'W' if any(c == 'B' for c, _ in setup) else 'B'
+    return GameState(game, moves, turns, setup, initial_player)
 
 
-def turn_query(qid, moves, turns, visits):
+def turn_query(qid, moves, turns, visits, initial_stones, initial_player):
     turns = sorted(turns)
     return {
         'id': qid,
@@ -116,7 +122,7 @@ def turn_query(qid, moves, turns, visits):
         'maxVisits': visits,
         'analyzeTurns': turns,
         'includeOwnership': False, 'includePolicy': False,
-        'initialStones': [], 'initialPlayer': 'B',
+        'initialStones': initial_stones, 'initialPlayer': initial_player,
         'moves': moves[:max(turns)],
         'overrideSettings': {'reportAnalysisWinratesAs': 'BLACK'},
     }
@@ -212,7 +218,8 @@ def main():
 
     def resubmit_all():
         for st in in_flight.values():
-            engine.send(turn_query(st.rel_path, st.moves, st.awaiting, args.visits))
+            engine.send(turn_query(st.rel_path, st.moves, st.awaiting, args.visits,
+                                   st.initial_stones, st.initial_player))
 
     while pending or in_flight:
         while pending and len(in_flight) < args.games_in_flight and not INTERRUPTED:
@@ -224,7 +231,8 @@ def main():
                 continue
             in_flight[st.rel_path] = st
             try:
-                engine.send(turn_query(st.rel_path, st.moves, st.turns, args.visits))
+                engine.send(turn_query(st.rel_path, st.moves, st.turns, args.visits,
+                                       st.initial_stones, st.initial_player))
             except OSError:
                 break  # engine died; the None sentinel below handles resubmission
 

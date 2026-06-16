@@ -48,6 +48,15 @@ def apply_games_db(db_path):
         con.execute("ALTER TABLE games ADD COLUMN sgf_hash TEXT")
     except sqlite3.OperationalError:
         pass
+    try:
+        con.execute("ALTER TABLE games ADD COLUMN source TEXT")
+    except sqlite3.OperationalError:
+        pass
+    # Every pre-existing game came from the cwi.nl archive.
+    con.execute(
+        "UPDATE games SET source = 'http://homepages.cwi.nl/~aeb/go/games/index.html' "
+        "WHERE source IS NULL"
+    )
 
     con.commit()
     con.close()
